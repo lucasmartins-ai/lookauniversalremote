@@ -157,7 +157,11 @@ impl TvProbe {
                 DiscoverySource::Probe,
             );
             dev.requires_pairing = true;
-            dev.capabilities = vec!["keys".to_string(), "text_input".to_string(), "apps".to_string()];
+            dev.capabilities = vec![
+                "keys".to_string(),
+                "text_input".to_string(),
+                "apps".to_string(),
+            ];
             return Some(dev);
         }
 

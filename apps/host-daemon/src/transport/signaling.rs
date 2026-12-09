@@ -201,10 +201,9 @@ pub fn create_signaling_router(state: AppState) -> Router {
         .route("/ws/signaling", get(ws_signaling_upgrade));
 
     let final_router = if let Some(dir) = dist_dir {
-        base_router.fallback_service(
-            tower_http::services::ServeDir::new(dir)
-                .fallback(tower_http::services::ServeFile::new(format!("{dir}/index.html"))),
-        )
+        base_router.fallback_service(tower_http::services::ServeDir::new(dir).fallback(
+            tower_http::services::ServeFile::new(format!("{dir}/index.html")),
+        ))
     } else {
         base_router.route("/", get(qr_page_handler))
     };

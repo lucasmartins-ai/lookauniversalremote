@@ -125,7 +125,12 @@ impl AndroidGoogleTvAdapter {
             .ok_or_else(|| TvError::Unreachable("No Android/Google TV IP configured".into()))
     }
 
-    async fn send_cast_tls(&self, ip: &str, ns: &str, payload: serde_json::Value) -> Result<(), TvError> {
+    async fn send_cast_tls(
+        &self,
+        ip: &str,
+        ns: &str,
+        payload: serde_json::Value,
+    ) -> Result<(), TvError> {
         let config = ClientConfig::builder()
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(NoCertVerifier))
@@ -140,12 +145,15 @@ impl AndroidGoogleTvAdapter {
         {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => return Err(TvError::ConnectionFailed(e.to_string())),
-            Err(_) => return Err(TvError::Timeout("Connect to Google Cast port 8009 timed out".into())),
+            Err(_) => {
+                return Err(TvError::Timeout(
+                    "Connect to Google Cast port 8009 timed out".into(),
+                ))
+            }
         };
 
-        let domain = ServerName::try_from("google-cast".to_string()).unwrap_or_else(|_| {
-            ServerName::try_from("localhost".to_string()).unwrap()
-        });
+        let domain = ServerName::try_from("google-cast".to_string())
+            .unwrap_or_else(|_| ServerName::try_from("localhost".to_string()).unwrap());
 
         let mut tls_stream = match tokio::time::timeout(
             Duration::from_millis(600),
@@ -154,7 +162,11 @@ impl AndroidGoogleTvAdapter {
         .await
         {
             Ok(Ok(s)) => s,
-            Ok(Err(e)) => return Err(TvError::ConnectionFailed(format!("TLS handshake error: {e}"))),
+            Ok(Err(e)) => {
+                return Err(TvError::ConnectionFailed(format!(
+                    "TLS handshake error: {e}"
+                )))
+            }
             Err(_) => return Err(TvError::Timeout("TLS handshake timed out".into())),
         };
 
@@ -173,7 +185,8 @@ impl AndroidGoogleTvAdapter {
         if let Some(cmd_type) = final_payload.get("type").and_then(|v| v.as_str()) {
             if cmd_type == "RELATIVE_VOL_UP" || cmd_type == "RELATIVE_VOL_DOWN" {
                 let req_id = self.request_id.fetch_add(1, Ordering::Relaxed);
-                let get_status = serde_json::json!({ "type": "GET_STATUS", "requestId": req_id }).to_string();
+                let get_status =
+                    serde_json::json!({ "type": "GET_STATUS", "requestId": req_id }).to_string();
                 let status_pkt = make_cast_packet(
                     "sender-0",
                     "receiver-0",
@@ -184,11 +197,16 @@ impl AndroidGoogleTvAdapter {
 
                 let mut current_vol: f64 = 0.25;
                 let mut buf = [0u8; 1024];
-                if let Ok(Ok(len)) = tokio::time::timeout(Duration::from_millis(300), tls_stream.read(&mut buf)).await {
+                if let Ok(Ok(len)) =
+                    tokio::time::timeout(Duration::from_millis(300), tls_stream.read(&mut buf))
+                        .await
+                {
                     if let Ok(text) = std::str::from_utf8(&buf[..len]) {
                         if let Some(pos) = text.find("{\"requestId\"") {
                             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text[pos..]) {
-                                if let Some(lvl) = v.pointer("/status/volume/level").and_then(|l| l.as_f64()) {
+                                if let Some(lvl) =
+                                    v.pointer("/status/volume/level").and_then(|l| l.as_f64())
+                                {
                                     current_vol = lvl;
                                 }
                             }
@@ -212,14 +230,15 @@ impl AndroidGoogleTvAdapter {
         }
 
         let cmd_payload = final_payload.to_string();
-        let cmd_packet = make_cast_packet(
-            "sender-0",
-            "receiver-0",
-            ns,
-            &cmd_payload,
-        );
-        tls_stream.write_all(&cmd_packet).await.map_err(|e| TvError::ConnectionFailed(e.to_string()))?;
-        tls_stream.flush().await.map_err(|e| TvError::ConnectionFailed(e.to_string()))?;
+        let cmd_packet = make_cast_packet("sender-0", "receiver-0", ns, &cmd_payload);
+        tls_stream
+            .write_all(&cmd_packet)
+            .await
+            .map_err(|e| TvError::ConnectionFailed(e.to_string()))?;
+        tls_stream
+            .flush()
+            .await
+            .map_err(|e| TvError::ConnectionFailed(e.to_string()))?;
 
         Ok(())
     }
@@ -280,7 +299,14 @@ impl TvAdapter for AndroidGoogleTvAdapter {
         // 1. Primary: Fast ADB input keyevent dispatch (100% full key support)
         if let Some(keycode) = android_keycode_for_command(cmd) {
             let mut adb_cmd = tokio::process::Command::new("adb");
-            adb_cmd.args(["-s", &ip_port, "shell", "input", "keyevent", &keycode.to_string()]);
+            adb_cmd.args([
+                "-s",
+                &ip_port,
+                "shell",
+                "input",
+                "keyevent",
+                &keycode.to_string(),
+            ]);
             if let Ok(out) = adb_cmd.output().await {
                 if out.status.success() {
                     info!(ip = %ip, keycode = keycode, "Dispatched Android TV keyevent via ADB");
@@ -294,14 +320,12 @@ impl TvAdapter for AndroidGoogleTvAdapter {
                 let transport_pkt = format!("{:04x}{}", transport_cmd.len(), transport_cmd);
                 let _ = s.write_all(transport_pkt.as_bytes()).await;
                 let mut resp = [0u8; 4];
-                if let Ok(_) = s.read_exact(&mut resp).await {
-                    if &resp == b"OKAY" {
-                        let shell_cmd = format!("shell:input keyevent {}\n", keycode);
-                        let shell_pkt = format!("{:04x}{}", shell_cmd.len(), shell_cmd);
-                        let _ = s.write_all(shell_pkt.as_bytes()).await;
-                        info!(ip = %ip, keycode = keycode, "Dispatched keyevent via ADB daemon TCP");
-                        return Ok(TvCommandResult::Sent);
-                    }
+                if s.read_exact(&mut resp).await.is_ok() && &resp == b"OKAY" {
+                    let shell_cmd = format!("shell:input keyevent {}\n", keycode);
+                    let shell_pkt = format!("{:04x}{}", shell_cmd.len(), shell_cmd);
+                    let _ = s.write_all(shell_pkt.as_bytes()).await;
+                    info!(ip = %ip, keycode = keycode, "Dispatched keyevent via ADB daemon TCP");
+                    return Ok(TvCommandResult::Sent);
                 }
             }
         }
@@ -311,13 +335,15 @@ impl TvAdapter for AndroidGoogleTvAdapter {
         match cmd {
             tv_commands::VOLUME_UP => {
                 let payload = serde_json::json!({ "type": "RELATIVE_VOL_UP" });
-                self.send_cast_tls(&ip, "urn:x-cast:com.google.cast.receiver", payload).await?;
+                self.send_cast_tls(&ip, "urn:x-cast:com.google.cast.receiver", payload)
+                    .await?;
                 info!(ip = %ip, "Dispatched Volume UP to Google/Android TV via Cast TLS");
                 return Ok(TvCommandResult::Sent);
             }
             tv_commands::VOLUME_DOWN => {
                 let payload = serde_json::json!({ "type": "RELATIVE_VOL_DOWN" });
-                self.send_cast_tls(&ip, "urn:x-cast:com.google.cast.receiver", payload).await?;
+                self.send_cast_tls(&ip, "urn:x-cast:com.google.cast.receiver", payload)
+                    .await?;
                 info!(ip = %ip, "Dispatched Volume DOWN to Google/Android TV via Cast TLS");
                 return Ok(TvCommandResult::Sent);
             }
@@ -327,37 +353,68 @@ impl TvAdapter for AndroidGoogleTvAdapter {
                     "volume": { "muted": true },
                     "requestId": req_id,
                 });
-                self.send_cast_tls(&ip, "urn:x-cast:com.google.cast.receiver", payload).await?;
+                self.send_cast_tls(&ip, "urn:x-cast:com.google.cast.receiver", payload)
+                    .await?;
                 info!(ip = %ip, "Dispatched MUTE to Google/Android TV via Cast TLS");
                 return Ok(TvCommandResult::Sent);
             }
             tv_commands::MEDIA_PLAY_PAUSE => {
                 let payload = serde_json::json!({ "type": "PLAY", "requestId": req_id });
-                let _ = self.send_cast_tls(&ip, "urn:x-cast:com.google.cast.media", payload).await;
+                let _ = self
+                    .send_cast_tls(&ip, "urn:x-cast:com.google.cast.media", payload)
+                    .await;
                 return Ok(TvCommandResult::Sent);
             }
             tv_commands::MEDIA_STOP => {
                 let payload = serde_json::json!({ "type": "STOP", "requestId": req_id });
-                let _ = self.send_cast_tls(&ip, "urn:x-cast:com.google.cast.media", payload).await;
+                let _ = self
+                    .send_cast_tls(&ip, "urn:x-cast:com.google.cast.media", payload)
+                    .await;
                 return Ok(TvCommandResult::Sent);
             }
             tv_commands::APP_YOUTUBE => {
                 let mut cmd = tokio::process::Command::new("adb");
-                cmd.args(["-s", &ip_port, "shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", "vnd.youtube://"]);
+                cmd.args([
+                    "-s",
+                    &ip_port,
+                    "shell",
+                    "am",
+                    "start",
+                    "-a",
+                    "android.intent.action.VIEW",
+                    "-d",
+                    "vnd.youtube://",
+                ]);
                 let _ = cmd.output().await;
                 info!(ip = %ip, "Launched YouTube on Android TV");
                 return Ok(TvCommandResult::Sent);
             }
             tv_commands::APP_NETFLIX => {
                 let mut cmd = tokio::process::Command::new("adb");
-                cmd.args(["-s", &ip_port, "shell", "am", "start", "-n", "com.netflix.ninja/.MainActivity"]);
+                cmd.args([
+                    "-s",
+                    &ip_port,
+                    "shell",
+                    "am",
+                    "start",
+                    "-n",
+                    "com.netflix.ninja/.MainActivity",
+                ]);
                 let _ = cmd.output().await;
                 info!(ip = %ip, "Launched Netflix on Android TV");
                 return Ok(TvCommandResult::Sent);
             }
             tv_commands::APP_PRIME => {
                 let mut cmd = tokio::process::Command::new("adb");
-                cmd.args(["-s", &ip_port, "shell", "am", "start", "-n", "com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity"]);
+                cmd.args([
+                    "-s",
+                    &ip_port,
+                    "shell",
+                    "am",
+                    "start",
+                    "-n",
+                    "com.amazon.amazonvideo.livingroom/com.amazon.ignition.IgnitionActivity",
+                ]);
                 let _ = cmd.output().await;
                 info!(ip = %ip, "Launched Prime Video on Android TV");
                 return Ok(TvCommandResult::Sent);
@@ -397,6 +454,8 @@ impl TvAdapter for AndroidGoogleTvAdapter {
 
     async fn health_check(&self) -> Result<bool, TvError> {
         let ip = self.get_ip()?;
-        Ok(tokio::net::TcpStream::connect(format!("{}:5555", ip)).await.is_ok())
+        Ok(tokio::net::TcpStream::connect(format!("{}:5555", ip))
+            .await
+            .is_ok())
     }
 }
