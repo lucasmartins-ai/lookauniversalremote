@@ -112,14 +112,21 @@ impl SsdpDiscovery {
                 ROKU_TV,
                 8060,
             )
-        } else if server_lower.contains("tizen") || server_lower.contains("samsung") || location_lower.contains(":8001") {
+        } else if server_lower.contains("tizen")
+            || server_lower.contains("samsung")
+            || location_lower.contains(":8001")
+        {
             (
                 "Samsung".to_string(),
                 "Samsung Smart TV (Tizen)".to_string(),
                 SAMSUNG_TIZEN,
                 8001,
             )
-        } else if server_lower.contains("webos") || server_lower.contains("lg") || location_lower.contains(":3000") || location_lower.contains(":1953") {
+        } else if server_lower.contains("webos")
+            || server_lower.contains("lg")
+            || location_lower.contains(":3000")
+            || location_lower.contains(":1953")
+        {
             (
                 "LG".to_string(),
                 "LG Smart TV (webOS)".to_string(),
@@ -133,7 +140,11 @@ impl SsdpDiscovery {
                 SONY_BRAVIA,
                 80,
             )
-        } else if st_lower.contains("dial") || st_lower.contains("mediarenderer") || server_lower.contains("android") || server_lower.contains("google") {
+        } else if st_lower.contains("dial")
+            || st_lower.contains("mediarenderer")
+            || server_lower.contains("android")
+            || server_lower.contains("google")
+        {
             (
                 "Google".to_string(),
                 "Google TV / Android TV".to_string(),

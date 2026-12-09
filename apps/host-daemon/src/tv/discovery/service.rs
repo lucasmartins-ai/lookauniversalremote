@@ -94,15 +94,15 @@ impl TvDiscoveryService {
                 }
             }
 
-            let common_hosts = [1, 2, 3, 4, 5, 10, 15, 20, 50, 100, 101, 102, 103, 104, 105, 110, 120, 150, 200];
+            let common_hosts = [
+                1, 2, 3, 4, 5, 10, 15, 20, 50, 100, 101, 102, 103, 104, 105, 110, 120, 150, 200,
+            ];
             let mut join_set = tokio::task::JoinSet::new();
             for prefix in prefixes_to_try.into_iter().take(2) {
                 for host in common_hosts {
                     let ip = format!("{}.{}", prefix, host);
                     let client = self.http_client.clone();
-                    join_set.spawn(async move {
-                        TvProbe::probe_ip(&client, &ip).await
-                    });
+                    join_set.spawn(async move { TvProbe::probe_ip(&client, &ip).await });
                 }
             }
 

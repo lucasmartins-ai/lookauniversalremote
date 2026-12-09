@@ -122,7 +122,9 @@ async fn test_webrtc_loopback_datachannel_end_to_end() {
         .build();
     let client_pc = Arc::new(
         client_api
-            .new_peer_connection(webrtc::peer_connection::configuration::RTCConfiguration::default())
+            .new_peer_connection(
+                webrtc::peer_connection::configuration::RTCConfiguration::default(),
+            )
             .await
             .expect("Client peer connection creation failed"),
     );

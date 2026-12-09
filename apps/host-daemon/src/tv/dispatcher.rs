@@ -117,11 +117,12 @@ impl TvDispatcher {
                     });
                 }
 
-                let return_str = if let Some(kc) = crate::tv::commands::android_keycode_for_command(cmd_code) {
-                    format!("input keyevent {}", kc)
-                } else {
-                    format!("ANDROID_TV_CMD:{}", cmd_code)
-                };
+                let return_str =
+                    if let Some(kc) = crate::tv::commands::android_keycode_for_command(cmd_code) {
+                        format!("input keyevent {}", kc)
+                    } else {
+                        format!("ANDROID_TV_CMD:{}", cmd_code)
+                    };
 
                 Ok(return_str)
             }
